@@ -2,17 +2,17 @@ import type { Metadata } from "next";
 import { SiteHeader } from "@/components/marketing/SiteHeader";
 import { SiteFooter } from "@/components/marketing/SiteFooter";
 import { PricingCards } from "@/components/marketing/PricingCards";
+import { PRO_PRICE_USD, PRO_PRICE_USD_ANNUAL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Precios",
-  description:
-    "Planes de Loyalty Web para servicentros: Pro (US$65/mes o US$54/mes anual) y Empresa. Comunícate para activar tu cuenta.",
+  description: `Planes de Loyalty Web para servicentros: Pro (US$${PRO_PRICE_USD}/mes o US$${PRO_PRICE_USD_ANNUAL}/mes anual) y Empresa. Comunícate para activar tu cuenta.`,
 };
 
 const faqs = [
   {
     q: "¿Cuánto cuesta?",
-    a: "El plan Pro cuesta US$65 al mes por servicentro, o US$54/mes si pagas anual. Empresa es a medida para cadenas o marca blanca.",
+    a: `El plan Pro cuesta US$${PRO_PRICE_USD} al mes por servicentro, o US$${PRO_PRICE_USD_ANNUAL}/mes si pagas anual. Empresa es a medida para cadenas o marca blanca.`,
   },
   {
     q: "¿Qué incluye la IA?",
