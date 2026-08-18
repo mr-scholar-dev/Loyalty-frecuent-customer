@@ -37,7 +37,7 @@ const GROUPS: NavGroup[] = [
     label: "Principal",
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-      { href: "/dashboard/scan", label: "Escanear", icon: ScanLine },
+      { href: "/dashboard/scan", label: "Registrar visita", icon: ScanLine },
       { href: "/dashboard/qr", label: "QR registro", icon: QrCode },
     ],
   },

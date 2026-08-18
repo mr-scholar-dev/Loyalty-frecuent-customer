@@ -4,13 +4,20 @@ import { useState, useTransition } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
-import { Gift, Loader2, Search, ShieldAlert, Trophy } from "lucide-react";
+import {
+  ChevronRight,
+  Gift,
+  Loader2,
+  Search,
+  ShieldAlert,
+  Trophy,
+} from "lucide-react";
 import type {
   MutationResult,
   StaffMembershipView,
 } from "@/lib/loyalty/scan-types";
 import {
-  lookupMembership,
+  searchMemberships,
   registerVisitAction,
   redeemRewardAction,
 } from "@/actions/scan";
@@ -47,6 +54,7 @@ function newIdempotencyKey(): string {
 export function ScanConsole() {
   const [value, setValue] = useState("");
   const [view, setView] = useState<StaffMembershipView | null>(null);
+  const [results, setResults] = useState<StaffMembershipView[]>([]);
   const [notFound, setNotFound] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [confirming, setConfirming] = useState<PendingAction>(null);
@@ -64,16 +72,28 @@ export function ScanConsole() {
     });
   }
 
-  function doLookup(raw: string) {
+  function doSearch(raw: string) {
     const query = raw.trim();
     if (!query) return;
     setReceipt(null);
     setConfirming(null);
+    setView(null);
+    setResults([]);
+    setNotFound(false);
     startTransition(async () => {
-      const result = await lookupMembership(query);
-      setView(result);
-      setNotFound(result === null);
+      const matches = await searchMemberships(query);
+      if (matches.length === 1) {
+        setView(matches[0] ?? null);
+      } else {
+        setResults(matches);
+        setNotFound(matches.length === 0);
+      }
     });
+  }
+
+  function selectResult(m: StaffMembershipView) {
+    setResults([]);
+    setView(m);
   }
 
   function runAction(action: PendingAction) {
@@ -114,26 +134,26 @@ export function ScanConsole() {
 
   return (
     <div className="space-y-5">
-      {/* Lookup */}
+      {/* Lookup — primary path is the plate / phone / name the staff can read */}
       <div className="space-y-2">
-        <Label htmlFor="scan-input">Token o enlace de la tarjeta</Label>
+        <Label htmlFor="scan-input">Buscar cliente</Label>
         <div className="flex gap-2">
           <Input
             id="scan-input"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") doLookup(value);
+              if (e.key === "Enter") doSearch(value);
             }}
-            placeholder="/c/… o pega el token"
+            placeholder="Placa, teléfono o nombre…"
             autoComplete="off"
             autoFocus
             enterKeyHint="search"
           />
           <Button
-            onClick={() => doLookup(value)}
+            onClick={() => doSearch(value)}
             disabled={isPending || !value.trim()}
-            aria-label="Buscar tarjeta"
+            aria-label="Buscar"
           >
             {isPending ? (
               <Loader2 className="animate-spin" aria-hidden />
@@ -142,19 +162,60 @@ export function ScanConsole() {
             )}
           </Button>
         </div>
-        <CameraScanner
-          onResult={(scanned) => {
-            setValue(scanned);
-            doLookup(scanned);
-          }}
-        />
+        <p className="text-xs text-muted-foreground">
+          Escribe la placa del vehículo (ej. BMT345), el teléfono o el nombre
+          del cliente.
+        </p>
       </div>
 
       {notFound && (
         <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-          No se encontró ninguna tarjeta con ese código.
+          No se encontró ningún cliente. Revisa la placa/teléfono o usa la
+          cámara.
         </p>
       )}
+
+      {/* Multiple matches → let staff pick */}
+      {results.length > 1 && !view && (
+        <div className="divide-y overflow-hidden rounded-xl border bg-card">
+          {results.map((m) => (
+            <button
+              key={m.membershipId}
+              type="button"
+              onClick={() => selectResult(m)}
+              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60"
+            >
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold">
+                  {m.customerFullName}
+                </span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {m.licensePlate} · {m.progress.progressLabel}
+                </span>
+              </span>
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden
+              />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Camera is a secondary option (some cards still arrive by QR) */}
+      <details className="rounded-xl border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-muted-foreground">
+          O escanear el QR con la cámara
+        </summary>
+        <div className="border-t p-4">
+          <CameraScanner
+            onResult={(scanned) => {
+              setValue(scanned);
+              doSearch(scanned);
+            }}
+          />
+        </div>
+      </details>
 
       {/* Result */}
       {view && (

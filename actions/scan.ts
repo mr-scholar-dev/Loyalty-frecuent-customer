@@ -5,6 +5,7 @@ import { hasPaidAccess } from "@/lib/supabase/auth";
 import {
   getStaffMembershipById,
   getStaffMembershipByToken,
+  searchStaffMemberships,
 } from "@/lib/loyalty/staff";
 import type {
   MutationResult,
@@ -24,6 +25,16 @@ export async function lookupMembership(
   scannedValue: string,
 ): Promise<StaffMembershipView | null> {
   return getStaffMembershipByToken(scannedValue);
+}
+
+/**
+ * Primary staff lookup: search by plate, phone, name or token/URL. Returns a
+ * (possibly empty) list so the UI can disambiguate when several cards match.
+ */
+export async function searchMemberships(
+  query: string,
+): Promise<StaffMembershipView[]> {
+  return searchStaffMemberships(query);
 }
 
 function mapRpcError(

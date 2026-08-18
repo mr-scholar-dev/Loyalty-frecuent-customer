@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { getProgressView } from "@/lib/loyalty/progress";
 import { hashToken } from "@/lib/security/token";
+import { normalizePlate } from "@/lib/normalization/plate";
 import type { MembershipStatus } from "@/types/domain";
 import type { StaffMembershipView } from "@/lib/loyalty/scan-types";
 
@@ -105,6 +106,82 @@ export async function getStaffMembershipByToken(
     .maybeSingle();
   if (!m) return null;
   return buildStaffView(supabase, m as MembershipRow);
+}
+
+/**
+ * Search memberships by the things staff can actually read off the car: the
+ * license plate, the customer phone, or the name — plus the token/URL for QR
+ * scans (backwards compatible). Runs under the employee session (RLS → own org
+ * only). Returns up to `limit` matches so the UI can disambiguate. This is the
+ * primary lookup: it removes the dependency on the camera and on typing a long
+ * token by hand.
+ */
+export async function searchStaffMemberships(
+  query: string,
+  limit = 6,
+): Promise<StaffMembershipView[]> {
+  const raw = query.trim();
+  if (!raw) return [];
+  const supabase = await createClient();
+
+  // A card URL or a raw token → exact match (what the camera returns).
+  if (raw.includes("/c/") || /^[A-Za-z0-9_-]{20,}$/.test(raw)) {
+    const one = await getStaffMembershipByToken(raw);
+    return one ? [one] : [];
+  }
+
+  const plate = normalizePlate(raw).normalized; // uppercase alphanumerics
+  const digits = raw.replace(/\D/g, ""); // for partial phone match
+  const hasLetters = /[A-Za-z]/.test(raw);
+
+  // Gather candidate vehicle + customer ids in parallel.
+  const [vehicleRes, phoneRes, nameRes] = await Promise.all([
+    plate
+      ? supabase
+          .from("vehicles")
+          .select("id")
+          .ilike("license_plate_normalized", `%${plate}%`)
+          .limit(limit)
+      : Promise.resolve({ data: [] as { id: string }[] }),
+    digits.length >= 4
+      ? supabase
+          .from("customers")
+          .select("id")
+          .ilike("phone_normalized", `%${digits}%`)
+          .limit(limit)
+      : Promise.resolve({ data: [] as { id: string }[] }),
+    hasLetters
+      ? supabase
+          .from("customers")
+          .select("id")
+          .ilike("full_name", `%${raw}%`)
+          .limit(limit)
+      : Promise.resolve({ data: [] as { id: string }[] }),
+  ]);
+
+  const vehicleIds = (vehicleRes.data ?? []).map((v) => v.id);
+  const customerIds = [
+    ...(phoneRes.data ?? []).map((c) => c.id),
+    ...(nameRes.data ?? []).map((c) => c.id),
+  ];
+  if (!vehicleIds.length && !customerIds.length) return [];
+
+  const orParts: string[] = [];
+  if (vehicleIds.length)
+    orParts.push(`vehicle_id.in.(${vehicleIds.join(",")})`);
+  if (customerIds.length)
+    orParts.push(`customer_id.in.(${[...new Set(customerIds)].join(",")})`);
+
+  const { data: rows } = await supabase
+    .from("memberships")
+    .select(MEMBERSHIP_COLUMNS)
+    .or(orParts.join(","))
+    .limit(limit);
+
+  const views = await Promise.all(
+    (rows ?? []).map((m) => buildStaffView(supabase, m as MembershipRow)),
+  );
+  return views.filter((v): v is StaffMembershipView => v !== null);
 }
 
 /** Re-read a membership by id (after a mutation), under RLS. */
