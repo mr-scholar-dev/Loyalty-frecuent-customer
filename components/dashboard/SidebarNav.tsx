@@ -4,17 +4,22 @@ import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Award,
+  BarChart3,
   Building2,
   CreditCard,
   Download,
   Gift,
+  IdCard,
   KanbanSquare,
   LayoutDashboard,
   ListChecks,
   QrCode,
+  Receipt,
   ScanLine,
   ScrollText,
   Settings,
+  ShieldCheck,
   Sparkles,
   Users,
   UsersRound,
@@ -38,6 +43,7 @@ const GROUPS: NavGroup[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { href: "/dashboard/scan", label: "Registrar visita", icon: ScanLine },
+      { href: "/dashboard/sales" as Route, label: "Ventas", icon: Receipt },
       { href: "/dashboard/qr", label: "QR registro", icon: QrCode },
     ],
   },
@@ -45,6 +51,7 @@ const GROUPS: NavGroup[] = [
     label: "Gestión",
     items: [
       { href: "/dashboard/customers", label: "Clientes", icon: Users },
+      { href: "/dashboard/cards" as Route, label: "Tarjetas", icon: IdCard },
       { href: "/dashboard/team", label: "Equipo", icon: UsersRound },
       { href: "/dashboard/kanban", label: "Kanban", icon: KanbanSquare },
       { href: "/dashboard/ia" as Route, label: "Asistente IA", icon: Sparkles },
@@ -53,6 +60,7 @@ const GROUPS: NavGroup[] = [
   {
     label: "Análisis",
     items: [
+      { href: "/dashboard/reports" as Route, label: "Reportes", icon: BarChart3 },
       { href: "/dashboard/visits", label: "Visitas", icon: ListChecks },
       { href: "/dashboard/audit", label: "Auditoría", icon: ScrollText },
       { href: "/dashboard/exports", label: "Exportar", icon: Download },
@@ -63,6 +71,8 @@ const GROUPS: NavGroup[] = [
     items: [
       { href: "/dashboard/branches", label: "Sucursales", icon: Building2 },
       { href: "/dashboard/program", label: "Programa", icon: Gift },
+      { href: "/dashboard/benefits" as Route, label: "Beneficios", icon: Award },
+      { href: "/dashboard/settings/roles" as Route, label: "Roles y permisos", icon: ShieldCheck },
       { href: "/dashboard/billing", label: "Facturación", icon: CreditCard },
       { href: "/dashboard/settings", label: "Ajustes", icon: Settings },
     ],
