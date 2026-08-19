@@ -64,6 +64,8 @@ export interface EnrollInput {
   plateRaw: string;
   plateNormalized: string;
   email: string | null;
+  nationalId?: string | null;
+  birthdate?: string | null;
   marketingConsent: boolean;
 }
 
@@ -71,7 +73,13 @@ export type EnrollResult =
   | { ok: true; token: string }
   | {
       ok: false;
-      reason: "org_not_found" | "no_program" | "duplicate_plate" | "error";
+      reason:
+        | "org_not_found"
+        | "no_program"
+        | "duplicate_plate"
+        | "duplicate_national_id"
+        | "duplicate_email"
+        | "error";
     };
 
 /**
@@ -108,6 +116,28 @@ export async function enrollCustomer(
     .maybeSingle();
   if (dupe) return { ok: false, reason: "duplicate_plate" };
 
+  // Duplicate national_id within the org (when provided).
+  if (input.nationalId) {
+    const { data: dupeCedula } = await admin
+      .from("customers")
+      .select("id")
+      .eq("organization_id", org.id)
+      .eq("national_id", input.nationalId)
+      .maybeSingle();
+    if (dupeCedula) return { ok: false, reason: "duplicate_national_id" };
+  }
+
+  // Duplicate email (case-insensitive) within the org (when provided).
+  if (input.email) {
+    const { data: dupeEmail } = await admin
+      .from("customers")
+      .select("id")
+      .eq("organization_id", org.id)
+      .ilike("email", input.email)
+      .maybeSingle();
+    if (dupeEmail) return { ok: false, reason: "duplicate_email" };
+  }
+
   // Reuse an existing customer with the same phone, else create one.
   let customerId: string;
   const { data: existingCustomer } = await admin
@@ -127,6 +157,8 @@ export async function enrollCustomer(
         phone_raw: input.phoneRaw,
         phone_normalized: input.phoneNormalized,
         email: input.email,
+        national_id: input.nationalId ?? null,
+        birthdate: input.birthdate ?? null,
         marketing_consent: input.marketingConsent,
         privacy_consent_at: new Date().toISOString(),
       })

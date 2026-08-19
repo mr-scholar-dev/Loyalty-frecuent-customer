@@ -14,7 +14,12 @@ export type PlatformRole = (typeof PlatformRole)[keyof typeof PlatformRole];
 
 export const MemberRole = {
   Owner: "owner",
+  Admin: "admin",
   Manager: "manager",
+  Cashier: "cashier",
+  Sales: "sales",
+  Auditor: "auditor",
+  Support: "support",
   Employee: "employee",
 } as const;
 export type MemberRole = (typeof MemberRole)[keyof typeof MemberRole];

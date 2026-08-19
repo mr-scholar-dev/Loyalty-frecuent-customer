@@ -66,6 +66,8 @@ export async function enroll(
     plateRaw: data.licensePlate,
     plateNormalized: plate.normalized,
     email: data.email ? data.email : null,
+    nationalId: data.nationalId ? data.nationalId : null,
+    birthdate: data.birthdate ? data.birthdate : null,
     marketingConsent: data.marketingConsent,
   });
 
@@ -84,6 +86,18 @@ export async function enroll(
           message:
             "Ya existe una tarjeta con esa placa. Usa la recuperación de tarjeta.",
           fieldErrors: { licensePlate: "Placa ya registrada" },
+        };
+      case "duplicate_national_id":
+        return {
+          ok: false,
+          message: "Ya existe un cliente con esa cédula.",
+          fieldErrors: { nationalId: "Cédula ya registrada" },
+        };
+      case "duplicate_email":
+        return {
+          ok: false,
+          message: "Ya existe un cliente con ese correo.",
+          fieldErrors: { email: "Correo ya registrado" },
         };
       default:
         return {

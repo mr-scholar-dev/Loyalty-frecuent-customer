@@ -36,6 +36,19 @@ export const enrollmentSchema = z.object({
     .email("Correo inválido")
     .optional()
     .or(z.literal("")),
+  nationalId: z
+    .string()
+    .trim()
+    .min(4, "Cédula demasiado corta")
+    .max(30, "Cédula demasiado larga")
+    .optional()
+    .or(z.literal("")),
+  birthdate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)")
+    .optional()
+    .or(z.literal("")),
   marketingConsent: z.boolean().default(false),
   // Privacy consent is mandatory: must be explicitly true.
   privacyConsent: z.literal(true, {
