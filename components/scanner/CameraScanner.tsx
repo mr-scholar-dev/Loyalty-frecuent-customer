@@ -2,17 +2,30 @@
 
 import { useEffect, useRef, useState } from "react";
 import { BrowserQRCodeReader } from "@zxing/browser";
-import { CameraOff, Loader2 } from "lucide-react";
+import { CameraOff, Check, Loader2 } from "lucide-react";
 
 interface CameraScannerProps {
   onResult: (value: string) => void;
+  /**
+   * Ignore the same scanned value if it fires again within this many ms.
+   * Prevents accidental double-triggering on a code that stays in frame.
+   */
+  duplicateWindowMs?: number;
 }
 
-type CameraState = "idle" | "starting" | "scanning" | "denied" | "error";
+type CameraState =
+  | "idle"
+  | "starting"
+  | "scanning"
+  | "detected"
+  | "denied"
+  | "error";
 
 const GET_USER_MEDIA_TIMEOUT_MS = 20_000;
 const VIDEO_START_TIMEOUT_MS = 10_000;
 const SCAN_INTERVAL_MS = 200;
+const DEFAULT_DUPLICATE_WINDOW_MS = 2_000;
+const SUCCESS_FLASH_MS = 500;
 
 /** Rejects after `ms`, cleaning its timer if the base promise settles first. */
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string) {
@@ -60,14 +73,19 @@ function describeError(err: unknown): { state: CameraState; detail: string } {
  * failure step/reason so field issues are diagnosable; manual entry is
  * always available.
  */
-export function CameraScanner({ onResult }: CameraScannerProps) {
+export function CameraScanner({
+  onResult,
+  duplicateWindowMs = DEFAULT_DUPLICATE_WINDOW_MS,
+}: CameraScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<CameraState>("idle");
   const [detail, setDetail] = useState<string>("");
+  const [scanCount, setScanCount] = useState(0);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
   const doneRef = useRef(false);
   const sessionRef = useRef(0);
+  const lastHitRef = useRef<{ value: string; at: number } | null>(null);
 
   function stop() {
     sessionRef.current += 1;
@@ -86,9 +104,20 @@ export function CameraScanner({ onResult }: CameraScannerProps) {
 
   function handleHit(value: string) {
     if (doneRef.current) return;
+    const now = Date.now();
+    const last = lastHitRef.current;
+    if (last && last.value === value && now - last.at < duplicateWindowMs) {
+      // Ignore duplicate scans of the same code within the window.
+      return;
+    }
+    lastHitRef.current = { value, at: now };
     doneRef.current = true;
     stop();
-    setState("idle");
+    // Show a brief success flash so the operator gets visual confirmation
+    // even when the caller navigates away instantly.
+    setState("detected");
+    setScanCount((c) => c + 1);
+    window.setTimeout(() => setState("idle"), SUCCESS_FLASH_MS);
     onResult(value);
   }
 
@@ -216,7 +245,26 @@ export function CameraScanner({ onResult }: CameraScannerProps) {
           playsInline
           muted
         />
-        {state !== "scanning" && (
+        {state === "scanning" && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-8 rounded-lg border-2 border-white/70 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]"
+          />
+        )}
+        {state === "detected" && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="absolute inset-0 flex items-center justify-center bg-emerald-500/40 animate-pulse"
+          >
+            <Check className="h-16 w-16 text-white" aria-hidden />
+            <span className="sr-only">Código detectado</span>
+          </div>
+        )}
+        {(state === "idle" ||
+          state === "starting" ||
+          state === "denied" ||
+          state === "error") && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-sm text-white/80">
             {state === "starting" && (
               <>
@@ -227,17 +275,25 @@ export function CameraScanner({ onResult }: CameraScannerProps) {
             {state === "denied" && (
               <>
                 <CameraOff className="h-6 w-6" aria-hidden />
-                Permiso de cámara denegado ({detail}). Habilítalo en la
-                configuración del sitio o usa la entrada manual.
+                <p>
+                  Permiso de cámara denegado ({detail}). Habilítalo en la
+                  configuración del sitio o usa la entrada manual.
+                </p>
               </>
             )}
             {state === "error" && (
               <>
                 <CameraOff className="h-6 w-6" aria-hidden />
-                {detail}
+                <p>{detail}</p>
               </>
             )}
-            {state === "idle" && <span>Cámara detenida</span>}
+            {state === "idle" && (
+              <span>
+                {scanCount > 0
+                  ? `Cámara detenida · ${scanCount} escaneo(s) en esta sesión`
+                  : "Cámara detenida"}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -259,7 +315,13 @@ export function CameraScanner({ onResult }: CameraScannerProps) {
           onClick={start}
           className="w-full text-sm font-medium text-primary underline underline-offset-4"
         >
-          {state === "starting" ? "Reintentar" : "Escanear con la cámara"}
+          {state === "starting"
+            ? "Reintentar"
+            : state === "denied"
+              ? "Reintentar permiso de cámara"
+              : state === "error"
+                ? "Reintentar cámara"
+                : "Escanear con la cámara"}
         </button>
       )}
     </div>
