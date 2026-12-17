@@ -71,26 +71,57 @@ but browser storage can be cleared, so download the exports you need to keep.
         md("## 0 · Set up"),
         code(f"""
 # These imports also tell the browser (JupyterLite) kernel which bundled packages to load.
-import sys, base64, hashlib, io, zipfile, pathlib, importlib.util
+import sys, base64, hashlib, io, zipfile, pathlib, importlib, importlib.util, tempfile
 import sqlite3, yaml, numpy, pandas, scipy.stats, matplotlib
 
 PAYLOAD_SHA256 = "{digest}"
 PAYLOAD = "{b64}"
+WORK_DIR = pathlib.Path.cwd()   # your data/ and workspace/ folders live here (visible in the file browser)
 
-def _find_project_root():
-    for candidate in (pathlib.Path.cwd(), pathlib.Path.cwd().parent):
-        if (candidate / "analytics_platform" / "__init__.py").exists():
-            return candidate, "existing copy"
+def _import_platform(root):
+    # Python caches folder listings; drop stale ones so a folder created a moment ago is found.
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    for name in [m for m in sys.modules if m == "analytics_platform" or m.startswith("analytics_platform.")]:
+        del sys.modules[name]
+    importlib.invalidate_caches()
+    return importlib.import_module("analytics_platform")
+
+def _extract(target):
     data = base64.b64decode(PAYLOAD)
     if hashlib.sha256(data).hexdigest() != PAYLOAD_SHA256:
         raise RuntimeError("Embedded package is corrupted (checksum mismatch); re-download the notebook.")
-    zipfile.ZipFile(io.BytesIO(data)).extractall(pathlib.Path.cwd())
-    return pathlib.Path.cwd(), "extracted from this notebook (sha256 " + PAYLOAD_SHA256[:12] + "…)"
+    zipfile.ZipFile(io.BytesIO(data)).extractall(target)
 
-PROJECT_ROOT, source = _find_project_root()
-sys.path.insert(0, str(PROJECT_ROOT))
-import analytics_platform
-print(f"analytics_platform {{analytics_platform.__version__}}: {{source}}")
+def _setup_platform():
+    problems = []
+    for root in (WORK_DIR, WORK_DIR.parent):                      # 1) code already next to the notebook
+        if (root / "analytics_platform" / "__init__.py").exists():
+            try:
+                return _import_platform(root), root, "existing copy", False
+            except ImportError as exc:                           # e.g. an incomplete folder: re-extract below
+                problems.append(f"{{root}}: {{exc}}")
+    plans = ((WORK_DIR, False, "extracted from this notebook"),   # 2) unpack beside the notebook
+             (pathlib.Path(tempfile.mkdtemp(prefix="analytics_")), True,
+              "extracted to a temporary folder (fallback)"))      # 3) fallback: unpack to private memory
+    for root, relocated, label in plans:
+        try:
+            _extract(root)
+            return _import_platform(root), root, label, relocated
+        except (ImportError, OSError) as exc:
+            problems.append(f"{{root}}: {{exc}}")
+    raise RuntimeError("Could not load analytics_platform. Tried: " + " | ".join(problems))
+
+analytics_platform, PROJECT_ROOT, source, RELOCATED = _setup_platform()
+# In the fallback the code is not beside the notebook, so keep data/ and workspace/ beside the notebook.
+WORK_OVERRIDES = {{}} if not RELOCATED else {{
+    "watch_folders": [str(WORK_DIR / "data" / "incoming")],
+    "storage": {{"database_path": str(WORK_DIR / "workspace" / "analytics.sqlite"),
+                "export_dir": str(WORK_DIR / "workspace" / "exports"),
+                "log_file": str(WORK_DIR / "workspace" / "logs" / "pipeline.log")}},
+}}
+
+print(f"analytics_platform {{analytics_platform.__version__}}: {{source}} [{{PROJECT_ROOT}}]")
 print("Environment:", "JupyterLite (browser)" if sys.platform == "emscripten" else "desktop Jupyter")
 optional = {{m: importlib.util.find_spec(m) is not None for m in ("ipywidgets", "plotly", "pyarrow")}}
 print("Optional extras (not required):", ", ".join(f"{{k}} {{'yes' if v else 'no'}}" for k, v in optional.items()))
@@ -115,7 +146,7 @@ LOAD_DEMO_DATA = True
 
 if "ap" in globals():
     ap.close()  # re-running this cell: release the previous session cleanly
-ap = AnalyticsPlatform.from_config()
+ap = AnalyticsPlatform.from_config(**WORK_OVERRIDES)
 incoming = ap.settings.watch_folders[0].path
 if LOAD_DEMO_DATA and not any(incoming.iterdir()):
     for p in create_demo_files(incoming):
