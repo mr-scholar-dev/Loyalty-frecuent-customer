@@ -1,0 +1,60 @@
+# Local Data Analytics Platform — processing rules.
+# Relative paths are resolved from THIS file's folder
+# (analytics_platform/configuration/), so "../../" is the project root.
+
+watch_folders:
+  - path: ../../data/incoming     # drop CSV / Excel / Parquet files here
+    recursive: false
+
+file_types: [.csv, .xlsx, .parquet]
+
+storage:
+  database_path: ../../workspace/analytics.sqlite   # bronze / silver / gold / quarantine
+  export_dir: ../../workspace/exports
+  log_file: ../../workspace/logs/pipeline.log
+
+ingestion:
+  settle_seconds: 2              # skip files modified in the last N seconds (still being copied)
+  modified_file_policy: replace  # replace: a new version of the same path supersedes the old one
+                                 # keep_both: both versions stay in the silver layer
+  auto_create_datasets: true     # files with an unknown structure become their own dataset;
+                                 # set false to reject files that match no rule below
+  csv_delimiter: auto            # auto-detect, or force e.g. ","  ";"  "\t"
+  encodings: [utf-8-sig, latin-1]
+  excel_sheet: 0                 # sheet index or name
+
+transformation:
+  null_tokens: ["", "NA", "N/A", "n/a", "na", "null", "NULL", "None", "none", "-", "NaN", "nan"]
+  strip_whitespace: true
+  type_inference_threshold: 0.95 # share of non-missing values that must parse to accept a type;
+                                 # values that do not parse are QUARANTINED, never silently nulled
+  date_formats: ["ISO8601", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y", "%d/%m/%Y %H:%M", "%m/%d/%Y %H:%M"]
+
+monitor:
+  poll_interval_seconds: 30
+
+analysis:
+  percentiles: [0.05, 0.25, 0.5, 0.75, 0.95]
+  histogram_bins: 30
+  max_plot_points: 20000         # scatter plots are sampled above this size
+  outlier_iqr_k: 1.5
+  outlier_modified_z: 3.5
+
+# Explicit dataset rules. Files matching file_pattern are mapped to the named
+# dataset. Without a rule, only files with an IDENTICAL structure are combined.
+datasets:
+  - name: qc_measurements
+    file_pattern: "qc_measurements*"
+    column_mapping:              # source column (any spelling) -> standard name
+      Lot No: lot_number
+    required_columns: [lot_number, test_date]      # missing => record quarantined
+    unique_key: [lot_number, test_date, instrument]
+    ranges:
+      ph: {min: 6.8, max: 7.6, severity: warning}           # flagged, kept
+      osmolality: {min: 250, max: 320, severity: critical}  # quarantined
+    allowed_values:
+      instrument: [A1, A2, B1]
+    consistency: []              # e.g. "start_date <= end_date"
+    unit_conversions:
+      temperature_f: {factor: 0.5555555556, offset: -17.7777777778, rename: temperature_c}
+    max_file_age_hours: 48       # timeliness warning if no new file for 48 h
